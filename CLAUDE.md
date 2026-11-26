@@ -2,9 +2,9 @@
 
 ## Estado del proyecto
 
-Backend (Apps Script + Sheets) desplegado y frontend (React + Vite) construido.
-Pendiente: crear el repositorio en GitHub, configurar el workflow de despliegue
-y sembrar los destinatarios reales (`sembrarDestinatarios` desde el panel).
+Backend (Apps Script + Sheets) y frontend (React + Vite) desplegados; el repo de
+GitHub y el workflow existen. Cada push a `main` dispara `.github/workflows/deploy.yml`
+(build con el secret `VITE_GAS_URL` → rama `gh-pages`). No hay tests; solo `npm run lint`.
 
 ## Comandos
 
@@ -60,6 +60,9 @@ Apps Script Web App  (doGet / doPost, ANYONE_ANONYMOUS, executeAs USER_DEPLOYING
 | `/panel` | Resumen (dashboard) |
 | `/panel/recomendaciones` | CRUD de recomendaciones + asignación de destinatarios |
 | `/panel/destinatarios` | Catálogo de destinatarios, siembra desde catálogo externo, magic links |
+| `/panel/base-datos` | Vista/edición de la base de destinatarios por tipo y municipio (`BaseDatos.jsx`) |
+| `/emitir` | Formulario público para registrar una recomendación y asignarla (`EmitirRecomendacion.jsx`) |
+| `/consulta-manizales` | Vista pública de solo lectura del avance por recomendación, con filtro por estado (`ConsultaManizales.jsx`) |
 | `/portal?token=xxxxxxxx` | Portal del destinatario (token-scoped) |
 
 El truco `404.html` (`public/404.html` + `src/spaGithubPagesRedirect.js`,
@@ -72,9 +75,10 @@ directo a `/portal?token=...` — sin él, GitHub Pages devuelve 404 real.
 ```
 src/
   main.jsx, App.jsx, index.css, spaGithubPagesRedirect.js
-  Home.jsx
-  components/        Modal, Estado, EstadoTag, GaugeDial, SelectorDestinatarios, EnlaceMagico
-  panel/              PanelLayout, Dashboard, Recomendaciones, Destinatarios, hooks/useEntidad
+  Home.jsx, EmitirRecomendacion.jsx, ConsultaManizales.jsx   (páginas públicas)
+  components/        Modal, ModalAsignacion, Estado, EstadoTag, EstadoStepper, GaugeDial,
+                     FormularioRecomendacion, SelectorDestinatarios, EnlaceMagico
+  panel/              PanelLayout, Dashboard, Recomendaciones, Destinatarios, BaseDatos, hooks/useEntidad
   portal/             Portal.jsx (token-scoped)
   utils/              api.js (cliente HTTP), formato.js (dominios/formateo)
 gas/
@@ -83,6 +87,14 @@ gas/
 ```
 
 ## Backend — notas críticas
+
+- **Router** (`Code.gs`): GET `?action=` → `ping`, `catalogoDestinatarios`, `portal` (+`token`),
+  o el nombre de una entidad (`recomendaciones|destinatarios|asignaciones|evidencias`) para listar.
+  POST `{accion}` → `crear`/`editar`/`eliminar` (genéricos, con `entidad`), `asignar`,
+  `reportarAvance`, `subirEvidencia`, `sembrarDestinatarios`. El frontend los consume
+  vía `src/utils/api.js` y el hook `useEntidad(entidad)`.
+- **Las rutas públicas (`/emitir`, `/consulta-manizales`) y el CRUD del panel no tienen
+  autenticación**: el backend es `ANYONE_ANONYMOUS`; solo el portal está acotado por token.
 
 - **CORS**: todo POST usa `Content-Type: text/plain` (nunca `application/json`) —
   Apps Script no responde el preflight que dispara `application/json`.

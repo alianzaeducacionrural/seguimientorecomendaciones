@@ -3,10 +3,12 @@ import { useEntidad } from './panel/hooks/useEntidad'
 import { Cargando, AvisoError, Vacio } from './components/Estado'
 import EstadoTag from './components/EstadoTag'
 import EstadoStepper from './components/EstadoStepper'
-import { formatearFecha, ESTADOS } from './utils/formato'
+import { formatearFecha } from './utils/formato'
 import styles from './ConsultaManizales.module.css'
 
-const FILTROS_ESTADO = ['todos', ...ESTADOS]
+// Solo se muestran estos estados a externos; el resto (No iniciada, Cancelada) se oculta.
+const ESTADOS_PUBLICOS = ['En proceso', 'Implementada']
+const FILTROS_ESTADO = ['todos', ...ESTADOS_PUBLICOS]
 
 function Chevron({ abierto }) {
   return (
@@ -16,12 +18,9 @@ function Chevron({ abierto }) {
   )
 }
 
+// Ya filtradas a estados públicos: todas implementadas → Implementada; si no, En proceso.
 function estadoDominante(propias) {
-  if (!propias.length) return 'No iniciada'
-  if (propias.every((a) => a.estado === 'Implementada')) return 'Implementada'
-  if (propias.every((a) => a.estado === 'Cancelada')) return 'Cancelada'
-  if (propias.some((a) => a.estado === 'En proceso' || a.estado === 'Implementada')) return 'En proceso'
-  return 'No iniciada'
+  return propias.every((a) => a.estado === 'Implementada') ? 'Implementada' : 'En proceso'
 }
 
 /**
@@ -73,7 +72,7 @@ export default function ConsultaManizales() {
       .map((d) => {
         const asignaciones = (asignacionesPorDestinatario.get(String(d.id)) || [])
           .map((a) => ({ ...a, recomendacion: mapaRec.get(String(a.recomendacion_id)) }))
-          .filter((a) => a.recomendacion)
+          .filter((a) => a.recomendacion && ESTADOS_PUBLICOS.includes(a.estado))
           .sort((a, b) => Number(b.recomendacion_id) - Number(a.recomendacion_id))
         return { ...d, asignaciones }
       })
@@ -84,7 +83,7 @@ export default function ConsultaManizales() {
     let lista = instituciones
     if (filtroEstado !== 'todos') {
       lista = lista
-        .map((d) => ({ ...d, asignaciones: d.asignaciones.filter((a) => (a.estado || 'No iniciada') === filtroEstado) }))
+        .map((d) => ({ ...d, asignaciones: d.asignaciones.filter((a) => a.estado === filtroEstado) }))
         .filter((d) => d.asignaciones.length > 0)
     }
     if (busqueda.trim()) {
@@ -93,6 +92,15 @@ export default function ConsultaManizales() {
     }
     return [...lista].sort((a, b) => a.nombre.localeCompare(b.nombre))
   }, [instituciones, busqueda, filtroEstado])
+
+  const totales = useMemo(() => {
+    const todas = instituciones.flatMap((d) => d.asignaciones)
+    return {
+      instituciones: instituciones.length,
+      enProceso: todas.filter((a) => a.estado === 'En proceso').length,
+      implementadas: todas.filter((a) => a.estado === 'Implementada').length,
+    }
+  }, [instituciones])
 
   function alternar(id) {
     setAbiertas((prev) => {
@@ -119,6 +127,12 @@ export default function ConsultaManizales() {
         </div>
       </div>
 
+      <div className={styles.resumen}>
+        <div className={styles.kpi}><b>{totales.instituciones}</b><span>Instituciones</span></div>
+        <div className={`${styles.kpi} ${styles.kpiProceso}`}><b>{totales.enProceso}</b><span>En proceso</span></div>
+        <div className={`${styles.kpi} ${styles.kpiImpl}`}><b>{totales.implementadas}</b><span>Implementadas</span></div>
+      </div>
+
       <div className={styles.filtros}>
         {FILTROS_ESTADO.map((f) => (
           <button
@@ -141,14 +155,14 @@ export default function ConsultaManizales() {
         aria-label="Buscar institución"
       />
 
-      {filtradas.length === 0 && <Vacio texto="No hay instituciones con recomendaciones que coincidan con el filtro." />}
+      {filtradas.length === 0 && <Vacio texto="No hay recomendaciones en proceso o implementadas que coincidan con la búsqueda." />}
 
       <div className={styles.libreta}>
         {filtradas.map((d) => {
           const dominante = estadoDominante(d.asignaciones)
           const abierta = abiertas.has(d.id)
           return (
-            <div key={d.id} className={styles.ficha}>
+            <div key={d.id} className={styles.ficha} data-estado={dominante}>
               <button type="button" className={styles.fichaHead} onClick={() => alternar(d.id)} aria-expanded={abierta}>
                 <span className={styles.destNombre}>{d.nombre}</span>
                 <span className={styles.headRight}>
@@ -165,13 +179,13 @@ export default function ConsultaManizales() {
                     const r = a.recomendacion
                     const evidencias = evidenciasPorAsignacion.get(String(a.id)) || []
                     return (
-                      <div key={a.id} className={styles.recCard}>
+                      <div key={a.id} className={styles.recCard} data-estado={a.estado}>
                         <div className={styles.recCardHead}>
                           <span className={styles.tipoChip} data-tipo={r.tipo}>{r.tipo}</span>
                           <span className={styles.prioridad} data-prioridad={r.prioridad}>{r.prioridad}</span>
                           <span className={styles.recCardMeta}>
-                            <EstadoStepper estado={a.estado || 'No iniciada'} />
-                            <EstadoTag estado={a.estado || 'No iniciada'} />
+                            <EstadoStepper estado={a.estado} />
+                            <EstadoTag estado={a.estado} />
                           </span>
                         </div>
                         <p className={styles.texto}>{r.recomendacion}</p>
@@ -179,6 +193,9 @@ export default function ConsultaManizales() {
                         <div className={styles.fechas}>
                           {r.fecha_inicio && <span>Inicio: {formatearFecha(r.fecha_inicio)}</span>}
                           {r.fecha_estimada && <span>Estimada: {formatearFecha(r.fecha_estimada)}</span>}
+                          </div>
+                        <div className={styles.progreso} aria-label={`Avance ${a.porcentaje || 0}%`}>
+                          <div className={styles.barra}><span style={{ width: `${Math.min(100, Number(a.porcentaje) || 0)}%` }} /></div>
                           <span className="font-mono">{a.porcentaje || 0}%</span>
                         </div>
                         {a.observaciones && <p className={styles.hallazgo}><b>Observaciones:</b> {a.observaciones}</p>}
